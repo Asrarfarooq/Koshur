@@ -49,12 +49,20 @@ Exit criteria: a native speaker can write and format a multi-page Kashmiri docum
 
 ## M1.5 — Pagination and typography hardening
 
-Status: gated — do not start until the remaining M1 device and native-speaker checks pass
+Status: in progress — explicitly started while the remaining M1 human/device checks stay open
 
-- [ ] Choose between licensing Tiptap Pages (private Team package) and owning an in-house pagination engine after a focused prototype benchmark.
+- [x] Choose between licensing Tiptap Pages (private Team package) and owning an in-house pagination engine after a focused prototype benchmark.
+  - Decision: own a failure-safe in-house planner; see `docs/adr/001-pagination-engine.md`.
+  - Baseline: 10,000 measured blocks planned across 2,522 A4 pages in 1.4 ms on the development machine.
 - [ ] Add true A4/Letter automatic reflow with page geometry, zoom, print parity, and stable cursor behavior across page boundaries.
+  - [x] Add persisted A4/Letter page geometry and screen zoom without mutating editor content.
+  - [x] Add a pure pagination planner with manual breaks, keep-with-next, and explicit oversized-block failure reporting.
+  - [ ] Connect live DOM block/line measurement to ProseMirror page decorations.
+  - [ ] Verify stable selection mapping and screen/print page-count parity.
 - [ ] Add widow/orphan control and Kashmiri-specific fixtures for combining marks at line and page boundaries.
-- [ ] Persist the preferred typeface, page size, margins, and zoom per document instead of treating them as editor-session controls.
+  - [x] Prototype two-line widow/orphan planning and a grapheme-safe Kashmiri boundary fixture.
+  - [ ] Validate the policy against real browser line boxes and native-speaker documents.
+- [x] Persist the preferred typeface, page size, margins, and zoom per document instead of treating them as editor-session controls.
 - [ ] Add font previews and validate Narqalam shaping on Safari, Chrome, iOS WebView, and Android WebView.
 - [ ] Resolve Narqalam redistribution rights before any commercial or paid public release.
 - [ ] Add toolbar overflow menus, keyboard navigation, accessible labels, and compact landscape layouts.

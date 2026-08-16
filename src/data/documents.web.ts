@@ -166,10 +166,16 @@ export const DocumentRepository = {
   },
 
   async recovery(documentId: string): Promise<RecoveryDraft | null> {
-    const draft = readRecovery().find((item) => item.documentId === documentId) ?? null;
-    if (!draft) return null;
+    const savedDraft = readRecovery().find((item) => item.documentId === documentId) ?? null;
+    if (!savedDraft) return null;
+    const draft = { ...savedDraft, document: migrateDocument(savedDraft.document) };
     const current = readDocuments().find((document) => document.id === documentId);
-    if (current && current.content === draft.document.content && current.title === draft.document.title) {
+    if (
+      current
+      && current.content === draft.document.content
+      && current.title === draft.document.title
+      && JSON.stringify(current.layout) === JSON.stringify(draft.document.layout)
+    ) {
       clearRecovery(documentId);
       return null;
     }

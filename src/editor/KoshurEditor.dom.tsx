@@ -19,13 +19,16 @@ import Mic from 'lucide-react/dist/esm/icons/mic';
 import Quote from 'lucide-react/dist/esm/icons/quote';
 import Redo2 from 'lucide-react/dist/esm/icons/redo-2';
 import SeparatorHorizontal from 'lucide-react/dist/esm/icons/separator-horizontal';
+import Settings2 from 'lucide-react/dist/esm/icons/settings-2';
 import Undo2 from 'lucide-react/dist/esm/icons/undo-2';
 import Unlink from 'lucide-react/dist/esm/icons/unlink';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import conformanceSuite from '../../tests/fixtures/kashmiri-conformance.json';
+import type { DocumentLayout, DocumentMarginPreset, DocumentPageSize, DocumentTypeface } from '../types/document';
 import { cleanPastedHtml, cleanPastedText, safeLinkHref } from './paste-cleanup';
 import { kashmiriDiacritics, kashmiriLetterRows, kashmiriNumberRows } from './kashmiri-keyboard';
+import { PAGE_GEOMETRIES } from './pagination';
 
 export type EditorConformanceCheck = {
   name: string;
@@ -43,8 +46,10 @@ export type EditorConformanceReport = {
 type Props = {
   diagnosticRequest: number;
   initialContent: string;
+  initialLayout: DocumentLayout;
   onDocumentChange: (content: string, preview: string, wordCount: number) => Promise<void>;
   onConformanceReport: (report: EditorConformanceReport) => Promise<void>;
+  onLayoutChange: (layout: DocumentLayout) => Promise<void>;
   onRecoveryChange: (content: string, preview: string, wordCount: number) => void;
   dom?: import('expo/dom').DOMProps;
 };
@@ -320,7 +325,7 @@ async function runEditorConformance(): Promise<EditorConformanceReport> {
   };
 }
 
-export default function KoshurEditor({ diagnosticRequest, initialContent, onConformanceReport, onDocumentChange, onRecoveryChange }: Props) {
+export default function KoshurEditor({ diagnosticRequest, initialContent, initialLayout, onConformanceReport, onDocumentChange, onLayoutChange, onRecoveryChange }: Props) {
   const [keyboardOpen, setKeyboardOpen] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 780,
   );
@@ -328,8 +333,9 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
   const [numberLayer, setNumberLayer] = useState(false);
   const [fontSize, setFontSize] = useState(22);
   const [blockStyle, setBlockStyle] = useState('paragraph');
-  const [typeface, setTypeface] = useState<'nastaliq' | 'narqalam'>('nastaliq');
+  const [layout, setLayout] = useState(initialLayout);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [pageSetupOpen, setPageSetupOpen] = useState(false);
   const [linkValue, setLinkValue] = useState('');
   const [linkError, setLinkError] = useState('');
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -451,10 +457,6 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
       else if (editor.isActive('heading', { level: 3 })) setBlockStyle('heading-3');
       else setBlockStyle('paragraph');
 
-      const attributes = editor.getAttributes('textStyle');
-      if (attributes.typeface === 'narqalam' || attributes.typeface === 'nastaliq') {
-        setTypeface(attributes.typeface);
-      }
     };
     syncToolbar();
     editor.on('selectionUpdate', syncToolbar);
@@ -499,10 +501,13 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
     editor?.chain().focus(undefined, { scrollIntoView: false }).setHeading({ level }).run();
   };
 
-  const setDocumentTypeface = (next: 'nastaliq' | 'narqalam') => {
-    setTypeface(next);
-    editor?.chain().focus(undefined, { scrollIntoView: false }).setMark('textStyle', { typeface: next }).run();
+  const updateLayout = (patch: Partial<DocumentLayout>) => {
+    const next = { ...layout, ...patch };
+    setLayout(next);
+    void onLayoutChange(next);
   };
+
+  const setDocumentTypeface = (next: DocumentTypeface) => updateLayout({ typeface: next });
 
   const insertPageBreak = () => {
     editor?.chain().focus(undefined, { scrollIntoView: false }).insertContent({ type: 'pageBreak' }).run();
@@ -535,8 +540,27 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
 
   if (!editor) return <div className="editor-loading">Preparing your page…</div>;
 
+  const geometry = PAGE_GEOMETRIES[layout.pageSize];
+  const horizontalMargin = layout.margins === 'narrow'
+    ? 48
+    : layout.margins === 'wide'
+      ? 104
+      : geometry.marginRight;
+  const verticalMargin = layout.margins === 'narrow'
+    ? 52
+    : layout.margins === 'wide'
+      ? 108
+      : geometry.marginTop;
+  const pageStyle = {
+    '--page-width': `${geometry.pageWidth}px`,
+    '--page-height': `${geometry.pageHeight}px`,
+    '--page-margin-x': `${horizontalMargin}px`,
+    '--page-margin-y': `${verticalMargin}px`,
+    '--page-zoom': layout.zoom,
+  } as CSSProperties;
+
   return (
-    <div className={`editor-shell ${keyboardOpen ? 'keyboard-visible' : ''}`}>
+    <div className={`editor-shell ${keyboardOpen ? 'keyboard-visible' : ''} typeface-${layout.typeface}`}>
       <style>{styles}</style>
 
       <div className="format-bar" role="toolbar" aria-label="Document formatting">
@@ -554,7 +578,7 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
           </select>
         </label>
         <label className="select-wrap typeface-select" aria-label="Kashmiri typeface">
-          <select value={typeface} onChange={(event) => setDocumentTypeface(event.target.value as 'nastaliq' | 'narqalam')}>
+          <select value={layout.typeface} onChange={(event) => setDocumentTypeface(event.target.value as DocumentTypeface)}>
             <option value="nastaliq">Nastaliq</option>
             <option value="narqalam">Narqalam</option>
           </select>
@@ -587,6 +611,15 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
         </div>
         <div className="toolbar-spacer" />
         <button
+          aria-label="Page setup"
+          className="page-setup-button"
+          title="Page setup"
+          onClick={() => setPageSetupOpen(true)}
+        >
+          <Settings2 size={15} strokeWidth={1.8} />
+          <span>{layout.pageSize.toUpperCase()} · {Math.round(layout.zoom * 100)}%</span>
+        </button>
+        <button
           aria-label={keyboardOpen ? 'Hide Kashmiri keyboard' : 'Show Kashmiri keyboard'}
           className={`keyboard-toggle ${keyboardOpen ? 'active' : ''}`}
           onClick={() => setKeyboardOpen((open) => !open)}
@@ -597,10 +630,10 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
       </div>
 
       <main className="page-viewport">
-        <div className="page-shadow">
+        <div className="page-shadow" style={pageStyle}>
           <div className="page-margin-label">DOCUMENT</div>
           <EditorContent editor={editor} />
-          <div className="page-number">Continuous draft</div>
+          <div className="page-number">{layout.pageSize.toUpperCase()} continuous draft · {Math.round(layout.zoom * 100)}%</div>
         </div>
       </main>
 
@@ -705,7 +738,71 @@ export default function KoshurEditor({ diagnosticRequest, initialContent, onConf
           </div>
         </div>
       )}
+
+      {pageSetupOpen && (
+        <div className="link-dialog-layer" role="presentation" onMouseDown={() => setPageSetupOpen(false)}>
+          <div className="page-setup-dialog" role="dialog" aria-modal="true" aria-labelledby="page-setup-title" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="link-dialog-heading">
+              <span><Settings2 size={16} strokeWidth={1.9} /></span>
+              <div><strong id="page-setup-title">Page setup</strong><small>Saved with this document</small></div>
+            </div>
+            <LayoutChoice<DocumentPageSize>
+              label="Paper"
+              value={layout.pageSize}
+              options={[['a4', 'A4'], ['letter', 'Letter']]}
+              onChange={(pageSize) => updateLayout({ pageSize })}
+            />
+            <LayoutChoice<DocumentMarginPreset>
+              label="Margins"
+              value={layout.margins}
+              options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]}
+              onChange={(margins) => updateLayout({ margins })}
+            />
+            <LayoutChoice<DocumentTypeface>
+              label="Typeface"
+              value={layout.typeface}
+              options={[['nastaliq', 'نستعلیق'], ['narqalam', 'نرقلم']]}
+              onChange={(typeface) => updateLayout({ typeface })}
+              kashmiri
+            />
+            <label className="zoom-control">
+              <span><strong>Zoom</strong><small>Screen only · export stays full size</small></span>
+              <select value={layout.zoom} onChange={(event) => updateLayout({ zoom: Number(event.target.value) })}>
+                {[0.75, 0.9, 1, 1.1, 1.25].map((zoom) => <option key={zoom} value={zoom}>{Math.round(zoom * 100)}%</option>)}
+              </select>
+            </label>
+            <div className="page-setup-note">Automatic page reflow is being hardened separately. These settings change the document geometry without rewriting its content.</div>
+            <div className="link-dialog-actions"><span /><button className="apply-link" onClick={() => setPageSetupOpen(false)}>Done</button></div>
+          </div>
+        </div>
+      )}
     </div>
+  );
+}
+
+function LayoutChoice<T extends string>({ label, value, options, onChange, kashmiri = false }: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+  kashmiri?: boolean;
+}) {
+  return (
+    <fieldset className="layout-choice">
+      <legend>{label}</legend>
+      <div>
+        {options.map(([option, text]) => (
+          <button
+            className={`${value === option ? 'active' : ''} ${kashmiri ? `type-preview type-preview-${option}` : ''}`}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -819,16 +916,20 @@ const styles = String.raw`
   .size-control button { width: 28px; height: 32px; border: 0; color: #53605B; background: transparent; cursor: pointer; }
   .size-control span { width: 28px; text-align: center; font-size: 11px; font-weight: 700; color: #17352F; }
   .toolbar-spacer { flex: 1; }
+  .page-setup-button { height: 34px; padding: 0 11px; border: 0; border-radius: 11px; color: #53605B; background: transparent; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .page-setup-button:hover { color: #173A32; background: #E4EEE9; }
+  .page-setup-button span { font-size: 9px; font-weight: 700; white-space: nowrap; }
   .keyboard-toggle { height: 36px; padding: 0 13px; border: 0; border-radius: 999px; color: #354740; background: #ECEDE9; display: flex; align-items: center; gap: 7px; cursor: pointer; }
   .keyboard-toggle.active { color: #FFFFFF; background: #173A32; }
   .keyboard-symbol { line-height: 1; }
   .keyboard-label { font-size: 11px; font-weight: 700; }
-  .page-viewport { width: 100%; min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 18px 18px 72px; scrollbar-color: #BBC1BA transparent; }
-  .page-shadow { width: min(760px, calc(100vw - 36px)); min-height: 980px; margin: 0 auto; position: relative; overflow: visible; background: #FFFFFF; border: 0; border-radius: 28px; box-shadow: 0 1px 2px rgba(18,30,26,.04); }
+  .page-viewport { width: 100%; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 18px 18px 72px; scrollbar-color: #BBC1BA transparent; }
+  .page-shadow { width: var(--page-width); min-height: var(--page-height); margin: 0 auto; position: relative; overflow: visible; background: #FFFFFF; border: 0; border-radius: 28px; box-shadow: 0 1px 2px rgba(18,30,26,.04); zoom: var(--page-zoom); }
   .page-margin-label { position: absolute; top: 13px; left: 16px; color: #B3B5AF; font-size: 8px; letter-spacing: 1.4px; font-weight: 700; }
   .page-number { position: absolute; bottom: 18px; left: 0; right: 0; text-align: center; color: #A4A7A1; font-size: 8px; letter-spacing: .15px; }
-  .tiptap { min-height: 890px; padding: 78px 76px 80px; outline: none; }
+  .tiptap { min-height: var(--page-height); padding: var(--page-margin-y) var(--page-margin-x); outline: none; }
   .koshur-prosemirror { min-width: 0; direction: rtl; text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; font-family: 'Noto Nastaliq Koshur', 'Noto Nastaliq Urdu', serif; font-size: 22px; line-height: 2.2; color: #172D27; caret-color: #D29D36; }
+  .typeface-narqalam .koshur-prosemirror { font-family: 'Narqalam Koshur', Scheherazade, serif; }
   .koshur-prosemirror [data-typeface='nastaliq'] { font-family: 'Noto Nastaliq Koshur', 'Noto Nastaliq Urdu', serif; }
   .koshur-prosemirror [data-typeface='narqalam'] { font-family: 'Narqalam Koshur', Scheherazade, serif; }
   .koshur-prosemirror p { margin: 0 0 1em; }
@@ -840,7 +941,7 @@ const styles = String.raw`
   .koshur-prosemirror li p { margin-bottom: .25em; }
   .koshur-prosemirror blockquote { margin: .7em 0 1.2em; padding: .2em 18px .2em 0; border-right: 3px solid #D29D36; color: #40534C; }
   .koshur-prosemirror a { color: #285F50; text-decoration-color: #D29D36; text-underline-offset: 4px; cursor: text; }
-  .koshur-prosemirror [data-page-break] { position: relative; height: 30px; margin: 62px -76px; border: 0; border-top: 1px solid rgba(23,28,26,.06); border-bottom: 1px solid rgba(23,28,26,.06); background: #F3F3F1; break-after: page; page-break-after: always; }
+  .koshur-prosemirror [data-page-break] { position: relative; height: 30px; margin-top: 62px; margin-right: calc(0px - var(--page-margin-x)); margin-bottom: 62px; margin-left: calc(0px - var(--page-margin-x)); border: 0; border-top: 1px solid rgba(23,28,26,.06); border-bottom: 1px solid rgba(23,28,26,.06); background: #F3F3F1; break-after: page; page-break-after: always; }
   .koshur-prosemirror [data-page-break]::after { content: 'PAGE BREAK'; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); direction: ltr; color: #A1A59F; background: #F3F3F1; padding: 0 9px; font: 700 7px 'Instrument Sans Koshur', sans-serif; letter-spacing: 1.1px; }
   .koshur-prosemirror [data-page-break].ProseMirror-selectednode { background: #E7ECE8; border-color: #AFC7BB; }
   .koshur-prosemirror p.is-editor-empty:first-child::before { color: #A9ADA6; content: 'یہِ پیٚٹھ لیٛکھِو…'; float: right; height: 0; pointer-events: none; }
@@ -899,6 +1000,20 @@ const styles = String.raw`
   .unlink-button { display: flex; align-items: center; gap: 5px; color: #9A5049; background: #F7E8E5; }
   .cancel-link { color: #56615C; background: #EEEFEA; }
   .apply-link { color: #FFFFFF; background: #173A32; }
+  .page-setup-dialog { width: min(440px, 100%); padding: 20px; border-radius: 22px; background: #FFFEFA; box-shadow: 0 20px 70px rgba(15,27,23,.18); direction: ltr; }
+  .layout-choice { margin: 0 0 15px; padding: 0; border: 0; }
+  .layout-choice legend { margin-bottom: 7px; color: #68716D; font-size: 9px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase; }
+  .layout-choice > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 5px; padding: 4px; border-radius: 13px; background: #EEEFEA; }
+  .layout-choice button { min-height: 36px; padding: 0 9px; border: 0; border-radius: 9px; color: #59645F; background: transparent; cursor: pointer; font-size: 10px; font-weight: 600; }
+  .layout-choice button.active { color: #173A32; background: #FFFFFF; box-shadow: 0 1px 2px rgba(18,30,26,.08); }
+  .layout-choice .type-preview { min-height: 48px; font-size: 18px; direction: rtl; }
+  .layout-choice .type-preview-nastaliq { font-family: 'Noto Nastaliq Koshur', serif; }
+  .layout-choice .type-preview-narqalam { font-family: 'Narqalam Koshur', serif; }
+  .zoom-control { min-height: 54px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 3px; }
+  .zoom-control span strong { display: block; color: #273A34; font-size: 11px; }
+  .zoom-control span small { display: block; margin-top: 2px; color: #858B87; font-size: 9px; }
+  .zoom-control select { width: 88px; height: 36px; padding: 0 10px; border: 0; border-radius: 10px; color: #31423C; background: #EEEFEA; font: 600 10px 'Instrument Sans Koshur', sans-serif; }
+  .page-setup-note { margin-top: 12px; padding: 11px 12px; border-radius: 11px; color: #6E7772; background: #F3F3F1; font-size: 9px; line-height: 1.45; }
   @media (min-width: 900px) {
     .keyboard { padding-inline: max(30px, calc((100vw - 850px) / 2)); }
     .key { max-width: 66px; }
@@ -919,11 +1034,13 @@ const styles = String.raw`
     .toolbar-group:not(.history-group) .tool-button { width: 29px; }
     .block-select select { width: 66px; }
     .typeface-select select { width: 74px; }
+    .page-setup-button { width: 31px; padding: 0; justify-content: center; }
+    .page-setup-button span { display: none; }
     .keyboard-toggle { margin-left: auto; padding: 0 9px; }
     .keyboard-label { display: none; }
     .page-viewport { padding: 8px 8px 42px; }
-    .page-shadow { width: 100%; min-height: 630px; border-radius: 20px; }
-    .tiptap { min-height: 590px; padding: 43px 29px 56px; }
+    .page-shadow { width: 100%; min-height: 630px; border-radius: 20px; zoom: 1; }
+    .tiptap { min-height: 630px; padding: 43px 29px 56px; }
     .koshur-prosemirror [data-page-break] { margin: 42px -29px; }
     .koshur-prosemirror { font-size: 20px; line-height: 2.15; }
     .koshur-prosemirror h1 { font-size: 1.8em; }

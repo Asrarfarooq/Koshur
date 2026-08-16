@@ -1,8 +1,11 @@
 import {
   DOCUMENT_SCHEMA_VERSION,
+  DEFAULT_DOCUMENT_LAYOUT,
+  DocumentLayout,
   DocumentRevision,
   EMPTY_CONTENT,
   KoshurDocument,
+  migrateDocumentLayout,
   RevisionReason,
 } from '../types/document';
 
@@ -46,6 +49,7 @@ export const seeds: KoshurDocument[] = [
     wordCount: 21,
     favourite: true,
     deletedAt: null,
+    layout: { ...DEFAULT_DOCUMENT_LAYOUT },
     createdAt: now - 1000 * 60 * 60 * 24 * 4,
     updatedAt: now - 1000 * 60 * 18,
   },
@@ -58,6 +62,7 @@ export const seeds: KoshurDocument[] = [
     wordCount: 64,
     favourite: false,
     deletedAt: null,
+    layout: { ...DEFAULT_DOCUMENT_LAYOUT },
     createdAt: now - 1000 * 60 * 60 * 24 * 9,
     updatedAt: now - 1000 * 60 * 60 * 24,
   },
@@ -70,6 +75,7 @@ export const seeds: KoshurDocument[] = [
     wordCount: 128,
     favourite: false,
     deletedAt: null,
+    layout: { ...DEFAULT_DOCUMENT_LAYOUT },
     createdAt: now - 1000 * 60 * 60 * 24 * 20,
     updatedAt: now - 1000 * 60 * 60 * 24 * 6,
   },
@@ -86,6 +92,7 @@ export function createBlankDocument(): KoshurDocument {
     wordCount: 0,
     favourite: false,
     deletedAt: null,
+    layout: { ...DEFAULT_DOCUMENT_LAYOUT },
     createdAt: timestamp,
     updatedAt: timestamp,
   };
@@ -161,7 +168,11 @@ export function createRevision(
 const legacyDisplaySpelling = 'کٔشیٖر';
 const approvedDisplaySpelling = 'کأشُر';
 
-export function migrateDocument(document: Partial<KoshurDocument> & Pick<KoshurDocument, 'id' | 'title' | 'content' | 'preview' | 'wordCount' | 'createdAt' | 'updatedAt'>): KoshurDocument {
+type MigratableDocument = Omit<Partial<KoshurDocument>, 'layout'>
+  & Pick<KoshurDocument, 'id' | 'title' | 'content' | 'preview' | 'wordCount' | 'createdAt' | 'updatedAt'>
+  & { layout?: Partial<DocumentLayout> | null };
+
+export function migrateDocument(document: MigratableDocument): KoshurDocument {
   const replace = (value: string) => value.split(legacyDisplaySpelling).join(approvedDisplaySpelling);
   return {
     ...document,
@@ -171,5 +182,6 @@ export function migrateDocument(document: Partial<KoshurDocument> & Pick<KoshurD
     content: replace(document.content),
     favourite: Boolean(document.favourite),
     deletedAt: typeof document.deletedAt === 'number' ? document.deletedAt : null,
+    layout: migrateDocumentLayout(document.layout),
   };
 }

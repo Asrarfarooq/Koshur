@@ -40,6 +40,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test:conformance": "node --experimental-strip-types scripts/check-kashmiri-conformance.mjs",
+    "test:migrations": "node --experimental-strip-types scripts/document-migration.test.mjs",
+    "test:pagination": "node --experimental-strip-types scripts/pagination-benchmark.mjs",
     "test:soak": "node scripts/editor-soak.mjs",
     "lint": "expo lint"
   },

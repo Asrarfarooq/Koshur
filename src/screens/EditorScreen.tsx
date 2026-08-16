@@ -25,7 +25,7 @@ import {
 
 import KoshurEditor, { type EditorConformanceReport } from '../editor/KoshurEditor.dom';
 import { colors, radius, shadows, spacing } from '../theme';
-import { DocumentRevision, KoshurDocument, RecoveryDraft } from '../types/document';
+import { DocumentLayout, DocumentRevision, KoshurDocument, RecoveryDraft } from '../types/document';
 
 type Props = {
   document: KoshurDocument;
@@ -182,6 +182,13 @@ export function EditorScreen({
     [stagePatch],
   );
 
+  const updateLayout = useCallback(
+    async (layout: DocumentLayout) => {
+      await savePatch({ layout });
+    },
+    [savePatch],
+  );
+
   const haptic = () => {
     if (process.env.EXPO_OS === 'ios') void Haptics.selectionAsync();
   };
@@ -300,8 +307,10 @@ export function EditorScreen({
           key={`${document.id}-${editorVersion}`}
           diagnosticRequest={diagnosticRequest}
           initialContent={editorContent}
+          initialLayout={document.layout}
           onConformanceReport={receiveEditorDiagnostics}
           onDocumentChange={updateContent}
+          onLayoutChange={updateLayout}
           onRecoveryChange={stageContent}
           dom={{ scrollEnabled: false, style: styles.editorDom }}
         />

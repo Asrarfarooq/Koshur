@@ -25,6 +25,8 @@ npm run android
 - phone-safe custom keyboard with diacritics, numbers, symbols, undo, and redo
 - bold, italic, underline, links, paragraph styles, lists, quotes, alignment, and page breaks
 - Nastaliq and Narqalam document typefaces
+- per-document A4/Letter geometry, margin presets, typeface, and screen zoom
+- failure-safe pagination planning benchmark with widow/orphan and Kashmiri grapheme fixtures
 - rename, duplicate, favourite, search, sorting, and recoverable trash flows
 - revision checkpoints, crash recovery, and calm local autosave feedback
 - keyboard and dictation interaction states
@@ -37,6 +39,8 @@ npm run android
 npm run lint
 npm run typecheck
 npm run test:conformance
+npm run test:migrations
+npm run test:pagination
 npm run test:soak
 npx expo export --platform all --output-dir dist-all
 ```

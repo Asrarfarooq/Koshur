@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 
-import { DocumentRevision, KoshurDocument, RecoveryDraft, RevisionReason } from '../types/document';
+import { DocumentLayout, DocumentRevision, KoshurDocument, migrateDocumentLayout, RecoveryDraft, RevisionReason } from '../types/document';
 import {
   createBlankDocument,
   createRevision,
@@ -9,14 +9,23 @@ import {
   seeds,
 } from './documents.shared';
 
-type DocumentRow = Omit<KoshurDocument, 'favourite'> & { favourite: number };
+type DocumentRow = Omit<KoshurDocument, 'favourite' | 'layout'> & {
+  favourite: number;
+  layout: string | null;
+};
 
 const SNAPSHOT_INTERVAL = 60_000;
 const MAX_REVISIONS_PER_DOCUMENT = 24;
 let database: SQLite.SQLiteDatabase | null = null;
 
 function fromRow(row: DocumentRow): KoshurDocument {
-  return migrateDocument({ ...row, favourite: Boolean(row.favourite) });
+  let layout: Partial<DocumentLayout> | null = null;
+  try {
+    layout = row.layout ? JSON.parse(row.layout) : null;
+  } catch {
+    layout = null;
+  }
+  return migrateDocument({ ...row, favourite: Boolean(row.favourite), layout });
 }
 
 async function migrateDatabase(db: SQLite.SQLiteDatabase) {
@@ -31,6 +40,7 @@ async function migrateDatabase(db: SQLite.SQLiteDatabase) {
       wordCount INTEGER NOT NULL,
       favourite INTEGER NOT NULL DEFAULT 0,
       deletedAt INTEGER,
+      layout TEXT,
       createdAt INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL
     );
@@ -64,7 +74,10 @@ async function migrateDatabase(db: SQLite.SQLiteDatabase) {
   if (!names.has('deletedAt')) {
     await db.execAsync('ALTER TABLE documents ADD COLUMN deletedAt INTEGER;');
   }
-  await db.execAsync('PRAGMA user_version = 2;');
+  if (!names.has('layout')) {
+    await db.execAsync('ALTER TABLE documents ADD COLUMN layout TEXT;');
+  }
+  await db.execAsync('PRAGMA user_version = 3;');
 }
 
 async function getDatabase() {
@@ -77,8 +90,8 @@ async function getDatabase() {
 async function writeDocument(db: SQLite.SQLiteDatabase, document: KoshurDocument) {
   await db.runAsync(
     `INSERT OR REPLACE INTO documents
-      (id, schemaVersion, title, content, preview, wordCount, favourite, deletedAt, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, schemaVersion, title, content, preview, wordCount, favourite, deletedAt, layout, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     document.id,
     document.schemaVersion,
     document.title,
@@ -87,6 +100,7 @@ async function writeDocument(db: SQLite.SQLiteDatabase, document: KoshurDocument
     document.wordCount,
     document.favourite ? 1 : 0,
     document.deletedAt,
+    JSON.stringify(document.layout),
     document.createdAt,
     document.updatedAt,
   );
@@ -136,7 +150,11 @@ export const DocumentRepository = {
     if (rows.length > 0) {
       const migrated = rows.map(fromRow);
       for (let index = 0; index < rows.length; index += 1) {
-        const comparableRow = { ...rows[index], favourite: Boolean(rows[index].favourite) };
+        const comparableRow = {
+          ...rows[index],
+          favourite: Boolean(rows[index].favourite),
+          layout: migrateDocumentLayout(migrated[index].layout),
+        };
         if (JSON.stringify(migrated[index]) !== JSON.stringify(comparableRow)) {
           await writeDocument(db, migrated[index]);
         }
@@ -269,7 +287,12 @@ export const DocumentRepository = {
     const draft = migrateDocument(JSON.parse(row.document));
     const currentRow = await db.getFirstAsync<DocumentRow>('SELECT * FROM documents WHERE id = ?', documentId);
     const current = currentRow ? fromRow(currentRow) : null;
-    if (current && current.content === draft.content && current.title === draft.title) {
+    if (
+      current
+      && current.content === draft.content
+      && current.title === draft.title
+      && JSON.stringify(current.layout) === JSON.stringify(draft.layout)
+    ) {
       await db.runAsync('DELETE FROM recovery_drafts WHERE documentId = ?', documentId);
       return null;
     }

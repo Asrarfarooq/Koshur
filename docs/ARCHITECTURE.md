@@ -14,6 +14,7 @@ Koshur is a local-first Kashmiri writing app for iOS, Android, and web. Its prod
 | Storage | SQLite + WAL on native, local storage adapter on web | Offline-first writing, immediate recovery drafts, bounded revision checkpoints, and a clean interface for later sync. |
 | Speech | Provider interface + streaming backend | The UI is not coupled to a single model; AI4Bharat and other providers can be evaluated with the same Kashmiri corpus. |
 | Office files | Export/import boundary | Avoid inheriting a huge office-suite UI or making arbitrary DOCX round-tripping a V1 promise. |
+| Pagination | In-house measurement + pure page planner + ProseMirror decorations | Keeps one canonical editable tree, fails safely on oversized content, and preserves an offline path to shared screen/print geometry. |
 
 ## Runtime boundaries
 
@@ -52,6 +53,12 @@ type KoshurDocument = {
   wordCount: number;
   favourite: boolean;
   deletedAt: number | null;
+  layout: {
+    typeface: 'nastaliq' | 'narqalam';
+    pageSize: 'a4' | 'letter';
+    margins: 'narrow' | 'normal' | 'wide';
+    zoom: number;
+  };
   createdAt: number;
   updatedAt: number;
 };
@@ -59,7 +66,13 @@ type KoshurDocument = {
 
 Each native save uses a recovery row followed by a SQLite transaction. Web uses the same repository contract with local storage. Recovery rows are cleared only when they still match the document being committed, so a slower older save cannot erase a newer draft. Revisions are retained as bounded per-document snapshots, and delete is a reversible timestamped state rather than a destructive operation.
 
-The next model revision should add page and typography preferences plus sync metadata. Migrations remain explicit and fixture-tested.
+Schema version 3 persists page and typography preferences per document. Legacy records receive safe A4, normal-margin, 100% Nastaliq defaults. Sync metadata remains a later model revision. Migrations remain explicit and fixture-tested.
+
+## Pagination architecture
+
+The accepted M1.5 direction is an in-house layout layer; see `docs/adr/001-pagination-engine.md`. `src/editor/pagination.ts` is a pure, deterministic planner over measured block and line metrics. It implements manual breaks, heading keep-with-next behavior, two-line widow/orphan guards, and explicit oversized-block reporting.
+
+The live editor integration must keep ProseMirror as one editable tree. DOM measurement feeds the planner, while page boundaries render as decorations. Page layout must not rewrite canonical JSON, create separate editors per page, or enter undo history. If measurement cannot stabilize, the UI falls back to the continuous draft instead of trapping the editor in a reflow loop.
 
 ## Kashmiri text correctness
 
