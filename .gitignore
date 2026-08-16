@@ -6,6 +6,7 @@ node_modules/
 # Expo
 .expo/
 dist/
+dist-all/
 web-build/
 expo-env.d.ts
 
@@ -30,8 +31,27 @@ yarn-error.*
 .DS_Store
 *.pem
 
+# local editor and coding-agent state
+.claude/
+.codex/
+.agents/
+.vscode/
+.idea/
+
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
+
+# testing and reports
+coverage/
+playwright-report/
+test-results/
+.eslintcache
+
+# Expo Application Services
+.eas/
 
 # typescript
 *.tsbuildinfo

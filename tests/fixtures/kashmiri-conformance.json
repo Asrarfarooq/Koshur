@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "reviewNote": "The visible phrases are copied from the approved product spelling and existing welcome document. Native-speaker release review is still required by agent.md.",
+  "fixtures": [
+    {
+      "id": "approved-product-name",
+      "text": "کأشُر",
+      "codePoints": ["U+06A9", "U+0623", "U+0634", "U+064F", "U+0631"]
+    },
+    {
+      "id": "kashmiri-yeh",
+      "text": "ؠ",
+      "codePoints": ["U+0620"]
+    },
+    {
+      "id": "combining-mark-word",
+      "text": "میٛون",
+      "codePoints": ["U+0645", "U+06CC", "U+065B", "U+0648", "U+0646"]
+    },
+    {
+      "id": "welcome-sentence",
+      "text": "کأشُر زَبان چھِ اَسہِ ہُند تہذیٖبی ورثہٕ۔",
+      "codePoints": ["U+06A9", "U+0623", "U+0634", "U+064F", "U+0631", "U+0020", "U+0632", "U+064E", "U+0628", "U+0627", "U+0646", "U+0020", "U+0686", "U+06BE", "U+0650", "U+0020", "U+0627", "U+064E", "U+0633", "U+06C1", "U+0650", "U+0020", "U+06C1", "U+064F", "U+0646", "U+062F", "U+0020", "U+062A", "U+06C1", "U+0630", "U+06CC", "U+0656", "U+0628", "U+06CC", "U+0020", "U+0648", "U+0631", "U+062B", "U+06C1", "U+0655", "U+06D4"]
+    },
+    {
+      "id": "join-controls",
+      "text": "ک‌أ‍ش",
+      "codePoints": ["U+06A9", "U+200C", "U+0623", "U+200D", "U+0634"]
+    }
+  ]
+}

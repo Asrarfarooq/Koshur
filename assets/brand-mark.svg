@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title id="title">Koshur brand mark</title>
+  <rect x="64" y="64" width="896" height="896" rx="300" fill="#173A32"/>
+  <text
+    x="512"
+    y="655"
+    fill="#FFFFFF"
+    font-family="Noto Nastaliq Urdu"
+    font-size="460"
+    font-weight="600"
+    text-anchor="middle"
+    direction="rtl"
+  >ک</text>
+  <circle cx="805" cy="205" r="40" fill="#BD8524"/>
+</svg>
