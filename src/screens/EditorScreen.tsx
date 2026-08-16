@@ -23,7 +23,7 @@ import {
   View,
 } from 'react-native';
 
-import KoshurEditor from '../editor/KoshurEditor.dom';
+import KoshurEditor, { type EditorConformanceReport } from '../editor/KoshurEditor.dom';
 import { colors, radius, shadows, spacing } from '../theme';
 import { DocumentRevision, KoshurDocument, RecoveryDraft } from '../types/document';
 
@@ -76,6 +76,9 @@ export function EditorScreen({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [revisions, setRevisions] = useState<DocumentRevision[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [diagnosticsReport, setDiagnosticsReport] = useState<EditorConformanceReport | null>(null);
+  const [diagnosticRequest, setDiagnosticRequest] = useState(0);
   const [recovery, setRecovery] = useState<RecoveryDraft | null>(null);
   const [editorVersion, setEditorVersion] = useState(0);
   const [editorContent, setEditorContent] = useState(document.content);
@@ -212,6 +215,17 @@ export function EditorScreen({
     setSaveState('saved');
   };
 
+  const receiveEditorDiagnostics = useCallback(async (report: EditorConformanceReport) => {
+    setDiagnosticsReport(report);
+  }, []);
+
+  const runEditorDiagnostics = () => {
+    setActionsOpen(false);
+    setDiagnosticsReport(null);
+    setDiagnosticsOpen(true);
+    setDiagnosticRequest((request) => request + 1);
+  };
+
   const saveLabel = saveState === 'saved' ? 'Saved on this device' : saveState === 'saving' ? 'Saving locally…' : 'Save failed · tap to retry';
 
   return (
@@ -284,7 +298,9 @@ export function EditorScreen({
       <View style={styles.editorHost}>
         <KoshurEditor
           key={`${document.id}-${editorVersion}`}
+          diagnosticRequest={diagnosticRequest}
           initialContent={editorContent}
+          onConformanceReport={receiveEditorDiagnostics}
           onDocumentChange={updateContent}
           onRecoveryChange={stageContent}
           dom={{ scrollEnabled: false, style: styles.editorDom }}
@@ -297,6 +313,7 @@ export function EditorScreen({
           <SheetAction icon={Copy} label="Duplicate document" onPress={() => void onDuplicate(document.id).then(() => setActionsOpen(false))} />
           <SheetAction icon={Clock3} label="Version history" onPress={() => void openHistory()} />
           <SheetAction icon={Save} label={checkpointSaved ? 'Checkpoint saved' : 'Save checkpoint'} onPress={() => void onSnapshot(latestDocument.current).then(() => { setCheckpointSaved(true); setTimeout(() => setCheckpointSaved(false), 1800); })} />
+          {__DEV__ && <SheetAction icon={Check} label="Run editor diagnostics" onPress={runEditorDiagnostics} />}
           <SheetAction icon={Trash2} destructive label="Move to trash" onPress={() => void onDelete(document.id)} />
         </EditorSheet>
       </Modal>
@@ -324,6 +341,42 @@ export function EditorScreen({
           </ScrollView>
         </EditorSheet>
       </Modal>
+
+      {__DEV__ && (
+        <Modal transparent animationType="fade" visible={diagnosticsOpen} onRequestClose={() => setDiagnosticsOpen(false)}>
+          <EditorSheet title="Editor diagnostics" onClose={() => setDiagnosticsOpen(false)}>
+            {!diagnosticsReport ? (
+              <Text style={styles.diagnosticsLoading}>Checking the WebView editor…</Text>
+            ) : (
+              <ScrollView style={styles.diagnosticsList} showsVerticalScrollIndicator={false}>
+                <View style={[styles.diagnosticsSummary, diagnosticsReport.passed ? styles.diagnosticsSummaryPass : styles.diagnosticsSummaryFail]}>
+                  {diagnosticsReport.passed
+                    ? <Check size={18} strokeWidth={2.3} color={colors.positive} />
+                    : <AlertTriangle size={18} strokeWidth={2.2} color={colors.rose} />}
+                  <View style={styles.diagnosticsSummaryCopy}>
+                    <Text style={styles.diagnosticsSummaryTitle}>{diagnosticsReport.passed ? 'All checks passed' : 'Review failed checks'}</Text>
+                    <Text style={styles.diagnosticsSummaryMeta}>{diagnosticsReport.hostOS} WebView · {diagnosticsReport.checks.length} checks · {diagnosticsReport.durationMs} ms</Text>
+                  </View>
+                </View>
+                {diagnosticsReport.checks.map((check) => (
+                  <View key={check.name} style={styles.diagnosticRow}>
+                    <Text
+                      accessibilityLabel={check.passed ? 'Passed' : 'Failed'}
+                      style={[styles.diagnosticStatus, check.passed ? styles.diagnosticStatusPass : styles.diagnosticStatusFail]}
+                    >
+                      {check.passed ? '✓' : '×'}
+                    </Text>
+                    <View style={styles.diagnosticCopy}>
+                      <Text style={styles.diagnosticName}>{check.name}</Text>
+                      {check.detail && !check.passed ? <Text selectable style={styles.diagnosticDetail}>{check.detail}</Text> : null}
+                    </View>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </EditorSheet>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -396,6 +449,21 @@ const styles = StyleSheet.create({
   destructiveLabel: { color: colors.rose },
   historyList: { maxHeight: 430 },
   historyEmpty: { paddingVertical: spacing.xl, color: colors.textMuted, fontFamily: 'InstrumentSans', fontSize: 13, textAlign: 'center' },
+  diagnosticsLoading: { paddingVertical: spacing.xxl, color: colors.textMuted, fontFamily: 'InstrumentSans', fontSize: 13, textAlign: 'center' },
+  diagnosticsList: { maxHeight: 470 },
+  diagnosticsSummary: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.sm },
+  diagnosticsSummaryPass: { backgroundColor: colors.accentBg },
+  diagnosticsSummaryFail: { backgroundColor: colors.cardWarm },
+  diagnosticsSummaryCopy: { flex: 1 },
+  diagnosticsSummaryTitle: { color: colors.text, fontFamily: 'InstrumentSansSemiBold', fontSize: 13 },
+  diagnosticsSummaryMeta: { marginTop: 2, color: colors.textMuted, fontFamily: 'InstrumentSans', fontSize: 10 },
+  diagnosticRow: { minHeight: 46, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
+  diagnosticStatus: { width: 16, marginTop: 1, fontFamily: 'InstrumentSansBold', fontSize: 12, textAlign: 'center' },
+  diagnosticStatusPass: { color: colors.positive },
+  diagnosticStatusFail: { color: colors.rose },
+  diagnosticCopy: { flex: 1 },
+  diagnosticName: { color: colors.text, fontFamily: 'InstrumentSansMedium', fontSize: 11 },
+  diagnosticDetail: { marginTop: 3, color: colors.rose, fontFamily: 'InstrumentSans', fontSize: 9 },
   revisionRow: { minHeight: 82, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.line },
   revisionIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, backgroundColor: colors.accentBg },
   revisionCopy: { flex: 1, minWidth: 0 },

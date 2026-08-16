@@ -1,6 +1,6 @@
 'use dom';
 
-import { Extension, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
+import { Editor as TiptapEditor, Extension, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Link } from '@tiptap/extension-link';
@@ -23,12 +23,28 @@ import Undo2 from 'lucide-react/dist/esm/icons/undo-2';
 import Unlink from 'lucide-react/dist/esm/icons/unlink';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import conformanceSuite from '../../tests/fixtures/kashmiri-conformance.json';
 import { cleanPastedHtml, cleanPastedText, safeLinkHref } from './paste-cleanup';
 import { kashmiriDiacritics, kashmiriLetterRows, kashmiriNumberRows } from './kashmiri-keyboard';
 
+export type EditorConformanceCheck = {
+  name: string;
+  passed: boolean;
+  detail?: string;
+};
+
+export type EditorConformanceReport = {
+  hostOS: string;
+  passed: boolean;
+  durationMs: number;
+  checks: EditorConformanceCheck[];
+};
+
 type Props = {
+  diagnosticRequest: number;
   initialContent: string;
   onDocumentChange: (content: string, preview: string, wordCount: number) => Promise<void>;
+  onConformanceReport: (report: EditorConformanceReport) => Promise<void>;
   onRecoveryChange: (content: string, preview: string, wordCount: number) => void;
   dom?: import('expo/dom').DOMProps;
 };
@@ -119,6 +135,30 @@ const EditorShortcuts = Extension.create({
   },
 });
 
+function createEditorExtensions() {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3] },
+      link: false,
+    }),
+    TextStyle,
+    FontSize,
+    Typeface,
+    PageBreak,
+    EditorShortcuts,
+    Link.configure({
+      autolink: true,
+      linkOnPaste: true,
+      openOnClick: false,
+      enableClickSelection: true,
+      defaultProtocol: 'https',
+      HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
+      isAllowedUri: (url, context) => context.defaultValidate(url) && Boolean(safeLinkHref(url)),
+    }),
+    TextAlign.configure({ types: ['heading', 'paragraph'] }),
+  ];
+}
+
 function safeContent(content: string) {
   try {
     return JSON.parse(content);
@@ -136,7 +176,151 @@ function previousGraphemeLength(value: string) {
   return Array.from(value).at(-1)?.length ?? 0;
 }
 
-export default function KoshurEditor({ initialContent, onDocumentChange, onRecoveryChange }: Props) {
+function deletePreviousGrapheme(editor: TiptapEditor) {
+  const deleted = editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .command(({ state, dispatch }) => {
+      const { empty, from, to, $from } = state.selection;
+      if (!empty) {
+        dispatch?.(state.tr.delete(from, to));
+        return true;
+      }
+
+      const previousText = $from.nodeBefore?.isText ? ($from.nodeBefore.text ?? '') : '';
+      const length = previousGraphemeLength(previousText);
+      if (!length) return false;
+
+      dispatch?.(state.tr.delete(from - length, from));
+      return true;
+    })
+    .run();
+
+  if (!deleted) {
+    return editor.chain().focus(undefined, { scrollIntoView: false }).joinBackward().run();
+  }
+  return true;
+}
+
+function codePoints(value: string) {
+  return [...value].map((character) =>
+    `U+${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}`,
+  );
+}
+
+function textDocument(text = '') {
+  return {
+    type: 'doc',
+    content: [{
+      type: 'paragraph',
+      content: text ? [{ type: 'text', text }] : undefined,
+    }],
+  };
+}
+
+async function runEditorConformance(): Promise<EditorConformanceReport> {
+  const startedAt = performance.now();
+  const checks: EditorConformanceCheck[] = [];
+  const record = (name: string, passed: boolean, detail?: string) => {
+    checks.push({ name, passed, ...(detail ? { detail } : {}) });
+  };
+  const createProbe = () => new TiptapEditor({
+    extensions: createEditorExtensions(),
+    content: textDocument(),
+    editorProps: { attributes: { dir: 'rtl', lang: 'ks' } },
+  });
+
+  const fixtureProbe = createProbe();
+  try {
+    for (const fixture of conformanceSuite.fixtures) {
+      fixtureProbe.commands.setContent(textDocument(fixture.text));
+      const actualText = fixtureProbe.getText();
+      record(`${fixture.id}: exact text`, actualText === fixture.text, actualText);
+      record(
+        `${fixture.id}: exact code points`,
+        JSON.stringify(codePoints(actualText)) === JSON.stringify(fixture.codePoints),
+        codePoints(actualText).join(' '),
+      );
+    }
+  } finally {
+    fixtureProbe.destroy();
+  }
+
+  const cursorFixture = conformanceSuite.fixtures.find((fixture) => fixture.id === 'welcome-sentence');
+  const cursorProbe = createProbe();
+  try {
+    const source = cursorFixture?.text ?? 'کأشُر';
+    let cursorPassed = true;
+    let failedOffset = -1;
+    for (let offset = 0; offset <= source.length; offset += 1) {
+      cursorProbe.commands.setContent(textDocument(source));
+      cursorProbe.commands.setTextSelection(offset + 1);
+      cursorProbe.commands.insertContent('ؠ');
+      const expected = `${source.slice(0, offset)}ؠ${source.slice(offset)}`;
+      if (cursorProbe.getText() !== expected) {
+        cursorPassed = false;
+        failedOffset = offset;
+        break;
+      }
+    }
+    record('cursor insertion at every UTF-16 boundary', cursorPassed, failedOffset >= 0 ? `offset ${failedOffset}` : undefined);
+  } finally {
+    cursorProbe.destroy();
+  }
+
+  const keyboardProbe = createProbe();
+  try {
+    const keyboardSequence = [
+      ...kashmiriLetterRows.flat(),
+      ...kashmiriDiacritics,
+      ...kashmiriNumberRows.flat(),
+    ].join('');
+    for (const character of keyboardSequence) keyboardProbe.commands.insertContent(character);
+    record('on-screen keyboard sequence', keyboardProbe.getText() === keyboardSequence, keyboardProbe.getText());
+  } finally {
+    keyboardProbe.destroy();
+  }
+
+  const historyProbe = createProbe();
+  try {
+    historyProbe.commands.insertContent('کأشُر');
+    const inserted = historyProbe.getText() === 'کأشُر';
+    historyProbe.commands.undo();
+    const undone = historyProbe.getText() === '';
+    historyProbe.commands.redo();
+    const redone = historyProbe.getText() === 'کأشُر';
+    record('undo and redo exact text', inserted && undone && redone);
+  } finally {
+    historyProbe.destroy();
+  }
+
+  const graphemeProbe = createProbe();
+  try {
+    graphemeProbe.commands.setContent(textDocument('میٛ'));
+    graphemeProbe.commands.setTextSelection('میٛ'.length + 1);
+    deletePreviousGrapheme(graphemeProbe);
+    record('grapheme-aware combining-mark deletion', graphemeProbe.getText() === 'م', graphemeProbe.getText());
+  } finally {
+    graphemeProbe.destroy();
+  }
+
+  const [notoFaces, narqalamFaces] = await Promise.all([
+    document.fonts.load("16px 'Noto Nastaliq Koshur'", 'کأشُر'),
+    document.fonts.load("16px 'Narqalam Koshur'", 'کأشُر'),
+  ]);
+  record('Noto Nastaliq font loaded', notoFaces.length > 0 && document.fonts.check("16px 'Noto Nastaliq Koshur'", 'کأشُر'));
+  record('Narqalam font loaded', narqalamFaces.length > 0 && document.fonts.check("16px 'Narqalam Koshur'", 'کأشُر'));
+  record('paste cleanup preserves join controls', cleanPastedText('ک\u200Cأ\u200Dش') === 'ک\u200Cأ\u200Dش');
+
+  return {
+    hostOS: process.env.EXPO_DOM_HOST_OS ?? 'web',
+    passed: checks.every((check) => check.passed),
+    durationMs: Math.round(performance.now() - startedAt),
+    checks,
+  };
+}
+
+export default function KoshurEditor({ diagnosticRequest, initialContent, onConformanceReport, onDocumentChange, onRecoveryChange }: Props) {
   const [keyboardOpen, setKeyboardOpen] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 780,
   );
@@ -152,6 +336,7 @@ export default function KoshurEditor({ initialContent, onDocumentChange, onRecov
   const pendingChange = useRef<PendingDocumentChange | null>(null);
   const onDocumentChangeRef = useRef(onDocumentChange);
   const onRecoveryChangeRef = useRef(onRecoveryChange);
+  const handledDiagnosticRequest = useRef(0);
 
   useEffect(() => {
     onDocumentChangeRef.current = onDocumentChange;
@@ -169,30 +354,7 @@ export default function KoshurEditor({ initialContent, onDocumentChange, onRecov
     void onDocumentChangeRef.current(change.content, change.preview, change.wordCount);
   }, []);
 
-  const extensions = useMemo(
-    () => [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-        link: false,
-      }),
-      TextStyle,
-      FontSize,
-      Typeface,
-      PageBreak,
-      EditorShortcuts,
-      Link.configure({
-        autolink: true,
-        linkOnPaste: true,
-        openOnClick: false,
-        enableClickSelection: true,
-        defaultProtocol: 'https',
-        HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
-        isAllowedUri: (url, context) => context.defaultValidate(url) && Boolean(safeLinkHref(url)),
-      }),
-      TextAlign.configure({ types: ['heading', 'paragraph'] }),
-    ],
-    [],
-  );
+  const extensions = useMemo(() => createEditorExtensions(), []);
 
   const editor = useEditor({
     extensions,
@@ -225,6 +387,23 @@ export default function KoshurEditor({ initialContent, onDocumentChange, onRecov
       saveTimer.current = setTimeout(flushPendingChange, 550);
     },
   });
+
+  useEffect(() => {
+    if (diagnosticRequest <= 0 || handledDiagnosticRequest.current === diagnosticRequest) return;
+    handledDiagnosticRequest.current = diagnosticRequest;
+    void runEditorConformance()
+      .then(onConformanceReport)
+      .catch((error) => onConformanceReport({
+        hostOS: process.env.EXPO_DOM_HOST_OS ?? 'web',
+        passed: false,
+        durationMs: 0,
+        checks: [{
+          name: 'Diagnostic runner',
+          passed: false,
+          detail: error instanceof Error ? error.message : 'Unknown error',
+        }],
+      }));
+  }, [diagnosticRequest, onConformanceReport]);
 
   useEffect(() => {
     const flushWhenHidden = () => {
@@ -297,26 +476,7 @@ export default function KoshurEditor({ initialContent, onDocumentChange, onRecov
 
   const backspace = useCallback(() => {
     if (!editor) return;
-    const deleted = editor
-      .chain()
-      .focus(undefined, { scrollIntoView: false })
-      .command(({ state, dispatch }) => {
-        const { empty, from, to, $from } = state.selection;
-        if (!empty) {
-          dispatch?.(state.tr.delete(from, to));
-          return true;
-        }
-
-        const previousText = $from.nodeBefore?.isText ? ($from.nodeBefore.text ?? '') : '';
-        const length = previousGraphemeLength(previousText);
-        if (!length) return false;
-
-        dispatch?.(state.tr.delete(from - length, from));
-        return true;
-      })
-      .run();
-
-    if (!deleted) editor.chain().focus(undefined, { scrollIntoView: false }).joinBackward().run();
+    deletePreviousGrapheme(editor);
   }, [editor]);
 
   const enter = useCallback(() => {

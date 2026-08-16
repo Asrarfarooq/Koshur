@@ -39,9 +39,11 @@ Status: in progress
   - [x] Chrome automated interaction and persistence pass.
   - [x] Safari on-screen entry, shaping, undo/redo, and persistence pass.
   - [x] iOS Expo Go layout, safe-area, bundled font, and custom-keyboard rendering pass.
+  - [x] iOS Expo DOM WebView automated conformance pass: 17 exact-text, code-point, cursor, keyboard, history, grapheme, font, and paste checks.
   - [ ] Complete the full fixture in iOS WebView with native-speaker cursor review.
-  - [ ] Run the full fixture in Android WebView; no Android runtime is installed on the current machine.
+  - [ ] Run the full fixture in Android WebView; ADB is installed, but no Android device, emulator, SDK manager, or AVD is available on the current machine.
   - [ ] Complete the 30-minute offline native-speaker session on physical iOS and Android hardware.
+    - Protocol: `tests/manual/m1-native-speaker-session.md`
 
 Exit criteria: a native speaker can write and format a multi-page Kashmiri document offline for 30 minutes without data loss, cursor corruption, or incorrect character substitution.
 
